@@ -250,6 +250,8 @@ jobs:
 
 
   publish-pypi:
+    # Release candidates (pre-releases) go to TestPyPI only.
+    if: ${{ !github.event.release.prerelease }}
     runs-on: ubuntu-latest
     needs: [publish-testpypi, viewer-file]
     environment:

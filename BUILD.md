@@ -76,7 +76,7 @@ match the tag, builds both container images, smoke-tests them
 [quay.io/mwalzer/pymzqc](https://quay.io/repository/mwalzer/pymzqc?tab=tags) and
 [quay.io/mwalzer/mzqc-validator](https://quay.io/repository/mwalzer/mzqc-validator?tab=tags)
 tagged with the release tag (and `latest`, except for pre-releases), and uploads
-the distributions to TestPyPI and then PyPI. The `viewer-file` job runs the viewer
+the distributions to TestPyPI and then, for full releases only, to PyPI. The `viewer-file` job runs the viewer
 tests, also against the single-file viewer, and attaches `mzqc-viewer.html` to the
 release; the PyPI upload waits for it. The PyPI upload also waits for a reviewer to
 approve it (required reviewers on the `pypi` environment).
@@ -106,10 +106,11 @@ step; the rest of the release workflow is unaffected.
    available, pushed as `latest_pullrequest_build` and `<branch>_<sha>`.
 2. **Release candidate.** Publishing a GitHub *pre-release* tagged `vX.Y.ZrcN`
    (e.g. `v1.1.0rc1`, without a hyphen, so that the tag matches the normalised
-   package version) runs the complete release workflow. The candidate goes to
-   TestPyPI and PyPI, where pip only installs it when asked for explicitly
-   (`pip install pymzqc==1.1.0rc1` or `--pre`), and the images get the `vX.Y.ZrcN`
-   tag without moving `latest`.
+   package version) runs the release workflow except the PyPI upload. The candidate
+   goes to TestPyPI only (`pip install --index-url https://test.pypi.org/simple/
+   --extra-index-url https://pypi.org/simple "pymzqc==1.1.0rc1"`), the images get the
+   `vX.Y.ZrcN` tag without moving `latest`, and `mzqc-viewer.html` is attached to the
+   pre-release.
 
 To smoke-test the images locally, build the wheel into the repository root as the
 workflows do, then build and test each image (with podman, set `DOCKER=podman`):
