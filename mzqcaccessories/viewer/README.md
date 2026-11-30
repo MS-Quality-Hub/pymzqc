@@ -35,6 +35,11 @@ The viewer is plain HTML, CSS and JavaScript with no dependencies and no build s
 - run `mzqc-onlinevalidator` (`pip install "pymzqc[onlinevalidator]"`) and browse to
   `http://127.0.0.1:5000/viewer/`.
 
+Each pymzqc release also carries the viewer as one self-contained file, `mzqc-viewer.html`
+(latest: <https://github.com/MS-Quality-Hub/pymzqc/releases/latest/download/mzqc-viewer.html>),
+to open from disk or to put on a web site as a single file. Build it yourself with
+`python -m mzqcaccessories.viewer.standalone [OUTPUT]`; the viewer tests run against it as well.
+
 ### Code layout
 | File | Purpose |
 |---|---|

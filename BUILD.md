@@ -76,7 +76,10 @@ match the tag, builds both container images, smoke-tests them
 [quay.io/mwalzer/pymzqc](https://quay.io/repository/mwalzer/pymzqc?tab=tags) and
 [quay.io/mwalzer/mzqc-validator](https://quay.io/repository/mwalzer/mzqc-validator?tab=tags)
 tagged with the release tag (and `latest`, except for pre-releases), and uploads
-the distributions to TestPyPI and then PyPI.
+the distributions to TestPyPI and then PyPI. The `viewer-file` job runs the viewer
+tests, also against the single-file viewer, and attaches `mzqc-viewer.html` to the
+release; the PyPI upload waits for it. The PyPI upload also waits for a reviewer to
+approve it (required reviewers on the `pypi` environment).
 
 The PyPI jobs authenticate with [PyPI Trusted Publishing](https://docs.pypi.org/trusted-publishers/)
 (OIDC), so there is no API token stored in the repository.

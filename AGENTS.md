@@ -84,7 +84,8 @@ that only raises a warning on failure; the main test jobs do not install Playwri
   `MZQCFile.to_json` change, change `readability2()` there too. `tests/test_viewer.py` compares both
   for every example file (`PYMZQC_NORMALISED` lists files where pymzqc deliberately rewrites values).
 - The Sphinx build copies the viewer into the docs (`copy_viewer` in `doc/source/conf.py`); a new
-  viewer file must be added to `VIEWER_FILES` there.
+  viewer file must be added to `VIEWER_FILES` there, and to the inlining in
+  `mzqcaccessories/viewer/standalone.py` (the single-file `mzqc-viewer.html` attached to releases).
 - UI text uses the existing labels ("Report-Style", "Source"); check both the wide two-panel layout
   (≥1100 px) and the narrow tabbed layout when changing the page.
 
