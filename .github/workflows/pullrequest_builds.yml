@@ -61,6 +61,16 @@ jobs:
           echo "::warning title=Viewer tests failed::The mzQC viewer browser tests failed (exit code $status). This does not fail the workflow; see the 'Viewer tests (non-blocking)' step log."
         fi
         exit 0
+    - name: Build the single-file viewer
+      continue-on-error: true
+      run: python -m mzqcaccessories.viewer.standalone mzqc-viewer.html
+    - name: Upload the single-file viewer
+      uses: actions/upload-artifact@v7
+      with:
+        name: mzqc-viewer_${{ github.sha }}
+        path: mzqc-viewer.html
+        if-no-files-found: warn
+        retention-days: 14
 
   wheel-build:
     runs-on: ubuntu-latest
