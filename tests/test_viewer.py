@@ -1,7 +1,9 @@
 """Browser tests for the static mzQC viewer (mzqcaccessories/viewer).
 
 They need Playwright and a Chromium build (``pip install pymzqc[dev]`` and
-``playwright install chromium``) and are skipped otherwise.
+``playwright install chromium``) and are skipped otherwise. The page tests run
+twice: on the viewer folder served over HTTP and on the self-contained single
+file (mzqcaccessories/viewer/standalone.py) opened from disk.
 """
 import functools
 import glob
@@ -15,6 +17,7 @@ from urllib.parse import quote
 import pytest
 
 from mzqc.MZQCFile import JsonSerialisable as mzqc_io
+from mzqcaccessories.viewer.standalone import build_standalone
 
 sync_api = pytest.importorskip("playwright.sync_api")
 
@@ -48,6 +51,11 @@ def readability2(obj):
 class _QuietHandler(http.server.SimpleHTTPRequestHandler):
     def log_message(self, *args):
         pass
+
+    def end_headers(self):
+        # the single-file viewer opened from file:// fetches the examples cross-origin
+        self.send_header("Access-Control-Allow-Origin", "*")
+        super().end_headers()
 
 
 @pytest.fixture(scope="module")
@@ -101,8 +109,20 @@ def page(browser):
     assert not errors, f"JavaScript errors: {errors}"
 
 
-def open_viewer(page, base_url, path):
-    page.goto(f"{base_url}/{VIEWER}/index.html?url={quote('/' + path)}")
+@pytest.fixture(scope="module", params=["folder", "single-file"])
+def viewer(request, base_url, tmp_path_factory):
+    """The viewer page to test (URL) and the server with the example files."""
+    if request.param == "folder":
+        page_url = f"{base_url}/{VIEWER}/index.html"
+    else:
+        single = tmp_path_factory.mktemp("standalone") / "mzqc-viewer.html"
+        single.write_text(build_standalone(version="test"), encoding="utf-8")
+        page_url = single.as_uri()
+    return {"page": page_url, "base": base_url}
+
+
+def open_viewer(page, viewer, path):
+    page.goto(f"{viewer['page']}?url={quote(viewer['base'] + '/' + path, safe=':/')}")
     page.wait_for_selector("body.has-doc, .msg-error")
 
 
@@ -114,8 +134,8 @@ def test_core_unit_tests(page, base_url):
 
 
 @pytest.mark.parametrize("path", EXAMPLES + [SHOWCASE])
-def test_readability2_matches_python(page, base_url, path):
-    open_viewer(page, base_url, path)
+def test_readability2_matches_python(page, viewer, path):
+    open_viewer(page, viewer, path)
     assert page.locator(".msg-error").count() == 0
     shown = json.loads(page.evaluate("MzqcViewer.serialize()"))
     text = (ROOT / path).read_text()
@@ -125,14 +145,14 @@ def test_readability2_matches_python(page, base_url, path):
 
 
 @pytest.mark.parametrize("path", [EXAMPLES[0], SHOWCASE])
-def test_expanded_source_text_is_the_serialisation(page, base_url, path):
-    open_viewer(page, base_url, path)
+def test_expanded_source_text_is_the_serialisation(page, viewer, path):
+    open_viewer(page, viewer, path)
     page.evaluate("MzqcViewer.expandAll()")
     assert page.inner_text("#source") == page.evaluate("MzqcViewer.serialize()")
 
 
-def test_highlighting_classes(page, base_url):
-    open_viewer(page, base_url, SHOWCASE)
+def test_highlighting_classes(page, viewer):
+    open_viewer(page, viewer, SHOWCASE)
     page.evaluate("MzqcViewer.expandAll()")
     mzqc_keys = set(page.locator("#source .t-key-mzqc").all_inner_texts())
     data_keys = set(page.locator("#source .t-key-data").all_inner_texts())
@@ -146,8 +166,8 @@ def test_highlighting_classes(page, base_url):
     assert page.locator("#source .t-uri").count() >= 1
 
 
-def test_large_arrays_start_collapsed_and_expand(page, base_url):
-    open_viewer(page, base_url, SHOWCASE)
+def test_large_arrays_start_collapsed_and_expand(page, viewer):
+    open_viewer(page, viewer, SHOWCASE)
     rt_path = "/mzQC/runQualities/0/qualityMetrics/2/value/MS:1000894"
     fold = page.locator(f'details.fold[data-path="{rt_path}"]')
     assert not fold.evaluate("el => el.open")
@@ -156,8 +176,8 @@ def test_large_arrays_start_collapsed_and_expand(page, base_url):
     sync_api.expect(fold.locator(":scope > .kids > .ln")).to_have_count(240)
 
 
-def test_report_renders_metrics_tables_and_plots(page, base_url):
-    open_viewer(page, base_url, SHOWCASE)
+def test_report_renders_metrics_tables_and_plots(page, viewer):
+    open_viewer(page, viewer, SHOWCASE)
     report = page.locator("#report")
     assert report.locator("section.quality").count() == 2
     assert report.locator("article.metric").count() == 9
@@ -196,8 +216,8 @@ def _plot_box(page, path):
     return overlay.bounding_box()
 
 
-def test_clicking_a_plot_point_marks_its_values_in_the_source(page, base_url):
-    open_viewer(page, base_url, SHOWCASE)
+def test_clicking_a_plot_point_marks_its_values_in_the_source(page, viewer):
+    open_viewer(page, viewer, SHOWCASE)
     page.click("#toggle-source")
     run = "/mzQC/runQualities/0/qualityMetrics"
     # scatter plot of the iRT peptides: the top right point is LFLQFGAQGSPFLK, row 5; its values in all
@@ -223,8 +243,8 @@ def test_clicking_a_plot_point_marks_its_values_in_the_source(page, base_url):
     assert _picked(page) == [f"{run}/5/value/4"]
 
 
-def test_clicking_a_heatmap_cell_marks_its_value_in_the_source(page, base_url):
-    open_viewer(page, base_url, SHOWCASE)
+def test_clicking_a_heatmap_cell_marks_its_value_in_the_source(page, viewer):
+    open_viewer(page, viewer, SHOWCASE)
     path = "/mzQC/runQualities/0/qualityMetrics/3"
     canvas = page.locator(f'#report article.metric[data-path="{path}"] .heatmap canvas')
     canvas.scroll_into_view_if_needed()
@@ -247,8 +267,8 @@ def _ramp(page, prop):
     return [[int(s.strip()[k:k + 2], 16) for k in (1, 3, 5)] + [255] for s in stops]
 
 
-def test_matrix_is_drawn_as_a_heatmap(page, base_url):
-    page.goto(f"{base_url}/{VIEWER}/index.html")
+def test_matrix_is_drawn_as_a_heatmap(page, viewer):
+    page.goto(viewer["page"])
     doc = {"mzQC": {"version": "1.0.0", "runQualities": [{"metadata": {"label": "img"}, "qualityMetrics": [
         {"accession": "MS:4000228", "name": "total ion current image", "value": [[1, 2, 3], [4, 5, 6]],
          "unit": {"accession": "MS:1000043", "name": "intensity unit"}}]}]}}
@@ -278,8 +298,8 @@ def test_matrix_is_drawn_as_a_heatmap(page, base_url):
         arg=[canvas.element_handle(), dark[0]], timeout=2000)
 
 
-def test_heatmap_scale_missing_cells_and_keyboard(page, base_url):
-    page.goto(f"{base_url}/{VIEWER}/index.html")
+def test_heatmap_scale_missing_cells_and_keyboard(page, viewer):
+    page.goto(viewer["page"])
     image = [[r * 30 + c - 450 for c in range(30)] for r in range(30)]
     image[0][0] = -100000  # outlier
     image[29][29] = None   # not acquired
@@ -321,8 +341,8 @@ def test_heatmap_scale_missing_cells_and_keyboard(page, base_url):
     sync_api.expect(fold.locator("table.data tbody tr")).to_have_count(30)
 
 
-def test_report_title_is_the_largest_text(page, base_url):
-    open_viewer(page, base_url, SHOWCASE)
+def test_report_title_is_the_largest_text(page, viewer):
+    open_viewer(page, viewer, SHOWCASE)
     sizes = page.evaluate("""() => {
         const px = el => parseFloat(getComputedStyle(el).fontSize);
         const title = document.querySelector('#report .report-head h2');
@@ -334,8 +354,8 @@ def test_report_title_is_the_largest_text(page, base_url):
     assert sizes["title"] >= sizes["largest_other"], sizes
 
 
-def test_report_source_link_reveals_collapsed_node(page, base_url):
-    open_viewer(page, base_url, SHOWCASE)
+def test_report_source_link_reveals_collapsed_node(page, viewer):
+    open_viewer(page, viewer, SHOWCASE)
     page.evaluate("MzqcViewer.collapseAll()")
     path = "/mzQC/runQualities/0/qualityMetrics/3"
     page.locator(f'#report article.metric[data-path="{path}"] .source-link').click()
@@ -344,8 +364,8 @@ def test_report_source_link_reveals_collapsed_node(page, base_url):
     assert target.evaluate("el => el.classList.contains('flash')")
 
 
-def test_two_panels_when_wide_tabs_when_narrow(page, base_url):
-    open_viewer(page, base_url, EXAMPLES[0])
+def test_two_panels_when_wide_tabs_when_narrow(page, viewer):
+    open_viewer(page, viewer, EXAMPLES[0])
     assert page.locator("#source-panel").is_visible()
     assert page.locator("#report-panel").is_visible()
     assert not page.locator("#tabs").is_visible()
@@ -366,8 +386,8 @@ def test_two_panels_when_wide_tabs_when_narrow(page, base_url):
     assert page.evaluate("document.documentElement.scrollWidth <= window.innerWidth")
 
 
-def test_source_panel_can_be_hidden(page, base_url):
-    open_viewer(page, base_url, SHOWCASE)
+def test_source_panel_can_be_hidden(page, viewer):
+    open_viewer(page, viewer, SHOWCASE)
     page.click("#toggle-source")
     assert not page.locator("#source-panel").is_visible()
     assert not page.locator("#splitter").is_visible()
@@ -381,8 +401,8 @@ def test_source_panel_can_be_hidden(page, base_url):
     assert page.locator("#toggle-report").is_enabled()
 
 
-def test_splitter_resizes_the_panels(page, base_url):
-    open_viewer(page, base_url, SHOWCASE)
+def test_splitter_resizes_the_panels(page, viewer):
+    open_viewer(page, viewer, SHOWCASE)
 
     def width(selector):
         return page.locator(selector).bounding_box()["width"]
@@ -416,16 +436,16 @@ def test_splitter_resizes_the_panels(page, base_url):
     assert page.get_attribute("#splitter", "aria-valuenow") == "50"
 
 
-def test_invalid_json_shows_error_with_position(page, base_url):
-    page.goto(f"{base_url}/{VIEWER}/index.html")
+def test_invalid_json_shows_error_with_position(page, viewer):
+    page.goto(viewer["page"])
     page.evaluate("""MzqcViewer.loadText('{\\n  "mzQC": {\\n    "version": 1.0.0\\n  }\\n}', 'broken.mzQC')""")
     error = page.locator(".msg-error")
     assert "line 3" in error.inner_text()
     assert not page.locator("#source").is_visible()
 
 
-def test_non_mzqc_json_still_shows_source(page, base_url):
-    page.goto(f"{base_url}/{VIEWER}/index.html")
+def test_non_mzqc_json_still_shows_source(page, viewer):
+    page.goto(viewer["page"])
     page.evaluate("""MzqcViewer.loadText('{"foo": [1, 2]}', 'other.json')""")
     assert page.locator(".msg-warn", has_text='No top level "mzQC"').count() == 1
     assert page.locator("#source .t-key-data", has_text='"foo"').count() == 1
